@@ -1,0 +1,5 @@
+modal
+faster-whisper
+psycopg2-binary
+feedparser
+httpx
