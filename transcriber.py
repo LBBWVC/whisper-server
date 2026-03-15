@@ -21,10 +21,10 @@ DB_USER = "vc_user"
 DB_PASS = "vc_password"
 DATABASE_URL = f"postgresql://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
-WORKERS             = 8
+WORKERS             = 5
 MODEL_SIZE          = "large-v3"
 COMPUTE_TYPE        = "int8"        # Spart RAM: ~3-4GB pro Instanz statt 6GB
-MIN_TRANSCRIPT_LEN  = 50000
+MIN_TRANSCRIPT_LEN  = 1000
 MAX_AUDIO_MB        = 2000          # Kein Limit beim Download (lokale Verarbeitung)
 
 RSS_FEEDS = [
@@ -231,21 +231,27 @@ def main():
         log.info("No items with audio URLs found. Exiting.")
         return
 
-    done = failed = 0
+    done = failed = processed = 0
+    total = len(work_items)
     with Pool(processes=WORKERS, initializer=_init_worker) as pool:
         for guid, text in pool.imap_unordered(transcribe_episode, work_items, chunksize=1):
+            processed += 1
             if text and len(text) >= MIN_TRANSCRIPT_LEN:
                 try:
                     write_transcript(guid, text)
                     done += 1
-                    log.info("Saved [%d/%d]: %s", done, len(work_items), guid[:20])
+                    log.info("Saved [%d/%d]: %s", done, total, guid[:20])
                 except Exception as e:
                     log.error("DB write error (%s): %s", guid[:20], e)
                     failed += 1
             else:
                 failed += 1
 
-    log.info("=== FINISHED: %d transcribed, %d failed/short ===", done, failed)
+            # Report progress after each item (or every 5 items for less noise)
+            if processed % 1 == 0:
+                log.info("Progress: %d/%d processed, %d done, %d failed", processed, total, done, failed)
+
+    log.info("=== FINISHED: %d transcribed, %d failed/short (processed %d/%d) ===", done, failed, processed, total)
 
 
 if __name__ == "__main__":
